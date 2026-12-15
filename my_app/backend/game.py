@@ -3,25 +3,10 @@ import random
 from typing import Any, Dict
 
 from my_app.backend.bet_type import BetType
+from my_app.backend.constans import NUM_DECKS, ROUND_RESULTS, TOTAL_INITIAL_CARDS, VALID_BET_TYPES
 from my_app.backend.phase_state import PhaseState
 from my_app.backend.winner_state import WinnerState
 
-VALID_BET_TYPES = ["PLAYER", "BANKER", "TIE", "PANDA", "DRAGON", "P_PAIR", "B_PAIR"]
-ROUND_RESULTS = [
-    "winner",
-    "is_natural",
-    "is_dragon",
-    "is_panda",
-    "is_p_pair",
-    "is_b_pair",
-    "is_perfect_p_pair",
-    "is_perfect_b_pair",
-    "tie_count",
-]
-
-NUM_DECKS = 8
-CARDS_IN_DECK = 52
-TOTAL_INITIAL_CARDS = NUM_DECKS * CARDS_IN_DECK
 
 class Game:
     NONE = 0

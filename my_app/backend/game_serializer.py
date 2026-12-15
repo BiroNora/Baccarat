@@ -1,6 +1,17 @@
 from typing import Any, Dict
 from my_app.backend.phase_state import PhaseState
-from my_app.backend.game import TOTAL_INITIAL_CARDS, Game
+from my_app.backend.game import TOTAL_INITIAL_CARDS
+
+CLIENT_BET_VIEW_PATHS = (
+    "bet",
+    "retake_bet",
+    "restart",
+    "handle_conflict",
+    "update_username",
+    "register",
+    "login",
+    "check_session",
+)
 
 
 class GameSerializer:
@@ -18,40 +29,19 @@ class GameSerializer:
             return GameSerializer.serialize_start_game(game)
         if "clear_game_state" in p:
             return GameSerializer.serialize_clear_game_state(game)
-        if "handle_auth" in p:
-            return GameSerializer.serialize_handle_auth(game)
-
-        if any(x in p for x in ["check_session", "bet", "retake_bet", "restart", "handle_conflict"]):
+        if "forgot_password" in p:
+            return GameSerializer.serialize_forgot_password(game)
+        if any(fragment in p for fragment in CLIENT_BET_VIEW_PATHS):
             return GameSerializer.serialize_for_client_bets(game)
 
         return GameSerializer.serialize_for_client_init(game)
 
     @staticmethod
     def serialize_for_client_init(game) -> Dict[str, Any]:
-        calc_phase = (
-            PhaseState.SHUFFLING if (game.bets["TOTAL"] > 0) else PhaseState.NONE
-        )
-
         return {
             "deck_len": game.get_deck_len(),
-            "target_phase": game.get_target_phase().value,
-            "pre_phase": calc_phase.value,
-        }
-
-    @staticmethod
-    def serialize_handle_auth(game) -> Dict[str, Any]:
-        if isinstance(game, dict):
-            game = Game.deserialize(game)
-
-        is_betting = game.bets.get("TOTAL", 0) == 0
-
-        calc_phase = PhaseState.BETTING if is_betting else PhaseState.SHUFFLING
-        print("49: ", game.get_target_phase().value,)
-        return {
-            "bets": game.bets,
-            "deck_len": TOTAL_INITIAL_CARDS,
-            "target_phase": game.get_target_phase().value,
-            "pre_phase": calc_phase.value,
+            "target_phase": PhaseState.BETTING.value,
+            "pre_phase": PhaseState.NONE.value,
         }
 
     @staticmethod
@@ -59,6 +49,13 @@ class GameSerializer:
         return {
             "deck_len": game.deck_len_init,
             "target_phase": PhaseState.BETTING.value,
+        }
+
+    @staticmethod
+    def serialize_forgot_password(game) -> Dict[str, Any]:
+        return {
+            "deck_len": game.get_deck_len(),
+            "target_phase": PhaseState.FORGOT_PASSWORD.value,
         }
 
     @staticmethod
