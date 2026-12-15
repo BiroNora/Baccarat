@@ -29,8 +29,6 @@ class GameSerializer:
             return GameSerializer.serialize_start_game(game)
         if "clear_game_state" in p:
             return GameSerializer.serialize_clear_game_state(game)
-        if "forgot_password" in p:
-            return GameSerializer.serialize_forgot_password(game)
         if any(fragment in p for fragment in CLIENT_BET_VIEW_PATHS):
             return GameSerializer.serialize_for_client_bets(game)
 
@@ -49,13 +47,6 @@ class GameSerializer:
         return {
             "deck_len": game.deck_len_init,
             "target_phase": PhaseState.BETTING.value,
-        }
-
-    @staticmethod
-    def serialize_forgot_password(game) -> Dict[str, Any]:
-        return {
-            "deck_len": game.get_deck_len(),
-            "target_phase": PhaseState.FORGOT_PASSWORD.value,
         }
 
     @staticmethod

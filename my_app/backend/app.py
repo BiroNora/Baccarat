@@ -297,6 +297,30 @@ def _clear_bets(game) -> None:
             game.bets[key] = 0
 
 
+def _reset_user_to_fresh_betting_game(user: User, user_service) -> None:
+    user.history = []
+    user.roadmap_matrix = []
+    user.last_coords = {}
+    flag_modified(user, "history")
+    flag_modified(user, "roadmap_matrix")
+    flag_modified(user, "last_coords")
+
+    game = _load_or_init_user_game(user, user_service, commit_if_created=False)
+
+    orphan_bets_total = _calculate_bets_total(game)
+    if orphan_bets_total > 0:
+        user.tokens = (user.tokens or 0) + orphan_bets_total
+        flag_modified(user, "tokens")
+        _clear_bets(game)
+
+    game.clear_up()
+    game.target_phase = PhaseState.BETTING
+    game.deck = [None] * TOTAL_INITIAL_CARDS
+    game.deck_len = len(game.deck)
+    user.current_game_state = game.serialize()
+    flag_modified(user, "current_game_state")
+
+
 def _resolve_conflict_user_balance(user, is_target: bool = False):
     tokens = user.tokens if user and user.tokens else 0
     bets_total = 0
@@ -394,7 +418,6 @@ def finalize_auth_state_response(
     session.permanent = True
 
     game = _load_or_init_user_game(user, user_service, commit_if_created=False)
-
     game.target_phase = PhaseState.BETTING
     user.current_game_state = game.serialize()
     flag_modified(user, "current_game_state")
@@ -677,7 +700,7 @@ def reset_password(token, user_service):
 
     user_service.update_password(target_user, new_password)
 
-    # II. User/ek ellenőrzése
+    # II. User/ek ellenőrzése - conflict?
     # jelenlegi
     current_user_id = session.get("user_id")
 
@@ -685,6 +708,11 @@ def reset_password(token, user_service):
         state = user_service.resolve_session_and_game_on_auth(
             target_user, current_user_id
         )
+
+        if state.get("status") == "success":
+            _reset_user_to_fresh_betting_game(state["user"], user_service.db)
+            user_service.db.commit()
+
     except ValueError as e:
         return jsonify({"status": str(e)}), 200
 
@@ -722,22 +750,6 @@ def forgot_password(user_service):
     if not user:
         return jsonify({"status": "IC"}), 200
 
-    raw_game = user.current_game_state
-
-    has_game_state = raw_game is not None and raw_game != {}
-    if isinstance(raw_game, dict):
-        game = Game.deserialize(raw_game)
-    else:
-        game = Game()
-
-    if not has_game_state:
-        game.clear_up()
-        game.deck = [None] * TOTAL_INITIAL_CARDS
-        user.current_game_state = game.serialize()
-        flag_modified(user, "current_game_state")
-
-    db.session.commit()
-
     try:
         serializer = URLSafeTimedSerializer(app.config["SECRET_KEY"])
         token = serializer.dumps(clean_identifier, salt="password-reset-salt")
@@ -748,11 +760,8 @@ def forgot_password(user_service):
         jsonify(
             {
                 "status": "success",
-                "current_tokens": INITIAL_TOKENS,
-                "is_guest": user.is_guest,
-                "game_state": GameSerializer.serialize_by_context(game, request.path),
+                "game_state": {"target_phase": PhaseState.FORGOT_PASSWORD},
                 "token": token,
-                "client_id": user.client_id,
             }
         ),
         200,
