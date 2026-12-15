@@ -1,8 +1,12 @@
-import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { EyeClosed, EyeOpen } from "./EyeIcon";
 import { motion } from "motion/react";
-import toast from "react-hot-toast";
+import { showAuthError, validatePasswordStrength } from "../utilities/utils";
+import {
+  AuthError,
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+} from "../utilities/auth-constans";
 
 interface ForgotPasswordProps {
   onCloseForm: () => void;
@@ -29,19 +33,13 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordProps> = ({
   const handleSubmit = async (e: React.SubmitEvent) => {
     e.preventDefault();
 
-    if (!password || password.length < 6) {
-      toast("Password must be at least 6 characters long", {
-        id: "pass-error",
-        duration: 2000,
-      });
+    if (!password || !validatePasswordStrength(password)) {
+      showAuthError(AuthError.PASSWORD_WEAKNESS);
       return;
     }
 
     if (password !== confirmPassword) {
-      toast("Passwords do not match", {
-        id: "pass-match-error",
-        duration: 2000,
-      });
+      showAuthError(AuthError.PASSWORD_MISMATCH);
       return;
     }
 
@@ -49,27 +47,14 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordProps> = ({
 
     try {
       const token = sessionStorage.getItem("_rf_") || "";
-      console.log("token, :", token);
       const res = await onResetSubmit(token, password);
 
       if (res?.status === "IC") {
-        toast("Invalid or expired token. Please try again.", {
-          duration: 3000,
-          id: "ic-error-toast",
-        });
+        showAuthError(AuthError.EXPIRED_TOKEN);
         return;
       }
-
-      onCloseForm();
-
-      setTimeout(() => {
-        toast("Please log in with your new password.", {
-          duration: 3000,
-          id: "please-login-toast",
-        });
-      }, 3000);
     } catch {
-      toast("Failed to reset password", { duration: 3000 });
+      showAuthError(AuthError.PASSWORD_RESET_FAILED);
     } finally {
       setLoading(false);
     }
@@ -93,7 +78,9 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordProps> = ({
         <button className="close-btn" onClick={onCloseForm}>
           ⏻
         </button>
-        <h2>Change Password</h2>
+        <div className="pd-top">
+          <h2>Change Password</h2>
+        </div>
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
@@ -105,6 +92,8 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordProps> = ({
                 ref={passwordInputRef}
                 type={showPassword ? "text" : "password"}
                 value={password}
+                minLength={MIN_PASSWORD_LENGTH}
+                maxLength={MAX_PASSWORD_LENGTH}
                 onChange={(e) => setPassword(e.target.value)}
                 required
               />
@@ -127,6 +116,8 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordProps> = ({
                 id="confirm-password"
                 type={showPassword ? "text" : "password"}
                 value={confirmPassword}
+                minLength={MIN_PASSWORD_LENGTH}
+                maxLength={MAX_PASSWORD_LENGTH}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required
               />
@@ -143,7 +134,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordProps> = ({
 
           <div>
             <small id="password-hint" className="helper-text">
-              At least 6 characters long
+              At least 8 characters long upper & lower case & nums required
             </small>
           </div>
 

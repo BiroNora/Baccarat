@@ -14,6 +14,17 @@ export type GameState =
   | "FORGOT_PASSWORD"
   | "CONFLICT";
 
+export type LoginPayload = {
+  identifier: string;
+  password: string;
+};
+
+export type RegisterPayload = {
+  email: string;
+  username: string;
+  password: string;
+};
+
 export interface GameStateData {
   currentGameState: GameState;
   player: PlayerData;
@@ -56,6 +67,7 @@ export interface ApiResponse {
   game_state_hint: string;
   conflict_data?: ConflictDetails;
   username?: string;
+  client_id?: string;
 }
 
 export interface ConflictDetails {
@@ -66,6 +78,7 @@ export interface ConflictDetails {
   current_session: {
     balance: number;
   };
+  target_user_id: string;
 }
 
 export interface HistoryUnit {
@@ -117,16 +130,23 @@ export type GameStateMachineHookResult = {
   gameState: GameStateData;
   currentGameState: GameState;
   roadmapMap: Record<string, HistoryUnit[]>;
-  handleAuth: (
+  handleSkipAuth: () => Promise<void>;
+  handleLogin: (
+    identifier: string,
+    password: string,
+  ) => Promise<{ status: string } | void>;
+  handleRegister: (
     email: string,
     username: string,
     password: string,
-    isLogIn: boolean,
   ) => Promise<{ status: string } | void>;
   handleUpdateUsername: (
     username: string,
   ) => Promise<{ status: string } | void>;
-  handleConflict: (version_new: boolean) => Promise<{ status: string } | void>;
+  handleConflict: (
+    version_new: boolean,
+    target_user_id: string,
+  ) => Promise<{ status: string } | void>;
   handleCloseNewPassCase: () => void;
   handleForgotPassword: (
     identifier: string,
@@ -139,7 +159,6 @@ export type GameStateMachineHookResult = {
     newState: GameState,
     newData?: Partial<GameStateData>,
   ) => void;
-  handleSkipAuth: () => Promise<void>;
   handlePlaceBet: (
     amount: number,
     selectedBetType: BetTypeValue,

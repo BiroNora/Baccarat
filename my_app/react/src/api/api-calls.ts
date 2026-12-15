@@ -1,18 +1,14 @@
 import {
   type ErrorResponse,
+  type LoginPayload,
+  type RegisterPayload,
   type SessionInitResponse,
 } from "../types/game-types";
 import { v4 as uuidv4 } from "uuid";
 
-export async function initializeSessionAPI(
-  skipAuth: boolean = false,
-): Promise<SessionInitResponse> {
+export async function initializeSessionAPI(): Promise<SessionInitResponse> {
   // 1. Megpróbáljuk lekérni a meglévő azonosítót (ha van)
-  let clientUuid = localStorage.getItem("cid") || undefined;
-  if (!clientUuid) {
-    clientUuid = crypto.randomUUID();
-    localStorage.setItem("cid", clientUuid);
-  }
+  const clientUuid = localStorage.getItem("cid") || undefined;
 
   try {
     // 2. Meghívjuk a végpontot.
@@ -21,7 +17,7 @@ export async function initializeSessionAPI(
     const data = await callApiEndpoint<SessionInitResponse>(
       "/api/initialize_session",
       "POST",
-      { client_id: clientUuid, skip_auth: skipAuth }, // Elküldjük, de a szerver dönt, hogy elfogadja-e
+      { client_id: clientUuid }, // Elküldjük, de a szerver dönt, hogy elfogadja-e
     );
 
     // 3. Ha a szerver új/másik ID-t adott vissza, elmentjük emlékeztetőnek
@@ -40,18 +36,12 @@ export async function checkSessionAPI() {
   return await callApiEndpoint("/api/check_session", "POST", {});
 }
 
-export async function setAuth(
-  email: string,
-  username: string,
-  password: string,
-  isLogIn: boolean,
-) {
-  return await callApiEndpoint("/api/handle_auth", "POST", {
-    email: email,
-    username: username,
-    password: password,
-    is_login: isLogIn,
-  });
+export async function setLogin(payload: LoginPayload) {
+  return await callApiEndpoint("/api/login", "POST", payload);
+}
+
+export async function setRegister(payload: RegisterPayload) {
+  return await callApiEndpoint("/api/register", "POST", payload);
 }
 
 export async function updateUsername(username: string) {
@@ -60,9 +50,13 @@ export async function updateUsername(username: string) {
   });
 }
 
-export async function handleConflictAPI(version_new: boolean) {
+export async function handleConflictAPI(
+  version_new: boolean,
+  target_user_id: string,
+) {
   return await callApiEndpoint(`/api/handle_conflict`, "POST", {
     version_new: version_new,
+    target_user_id: target_user_id,
   });
 }
 
@@ -140,12 +134,22 @@ export async function callApiEndpoint<T>(
       credentials: "include", // Sütik küldése a sessionhöz
     };
 
-    if (method === "POST") {
-      const incomingBody = (body ?? {}) as Record<string, unknown>;
-      const effectiveBody = {
-        ...incomingBody,
-        idempotency_key: (incomingBody.idempotency_key as string) || uuidv4(),
+    const upperMethod = method.toUpperCase();
+
+    if (["POST", "PUT", "PATCH"].includes(upperMethod)) {
+      const effectiveBody = (body ?? {}) as {
+        idempotency_key?: string;
+        clientId?: string;
       };
+      if (!effectiveBody.idempotency_key) {
+        effectiveBody.idempotency_key = uuidv4();
+      }
+
+      const clientId = localStorage.getItem("cid");
+      if (clientId && !effectiveBody.clientId) {
+        effectiveBody.clientId = clientId;
+      }
+
       options.body = JSON.stringify(effectiveBody);
     }
 

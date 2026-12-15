@@ -7,37 +7,52 @@ import {
   useMemo,
 } from "react";
 import {
-  initializeSessionAPI,
-  setAuth,
-  updateUsername,
-  handleConflictAPI,
   checkSessionAPI,
-  handleForgotPasswordAPI,
-  setForgotPasswordSubmit,
-  setBet,
-  retakeBet,
+  forceRestart,
   getShuffling,
+  handleConflictAPI,
+  handleForgotPasswordAPI,
+  initializeSessionAPI,
+  retakeBet,
+  setBet,
+  setForgotPasswordSubmit,
+  setLogin,
+  setRegister,
+  setRestart,
   setShoeCut,
   startGame,
-  setRestart,
-  forceRestart,
   type HttpError,
+  updateUsername,
 } from "../api/api-calls";
 import {
   BetTypes,
   type ApiResponse,
   type BetKey,
   type BetTypeValue,
+  type ConflictDetails,
   type GameState,
   type GameStateData,
   type GameStateMachineHookResult,
   type HistoryUnit,
+  type LoginPayload,
+  type RegisterPayload,
   type SessionInitResponse,
 } from "../types/game-types";
-import { extractGameStateData, getTiming } from "../utilities/utils";
+import {
+  extractGameStateData,
+  getTiming,
+  showAuthError,
+  validatePasswordStrength,
+} from "../utilities/utils";
 import { gameReducer, initialGameDataState } from "../context/gameReducer";
 import { BURN_TIMETABLE, TIMETABLE } from "../utilities/constans";
 import toast from "react-hot-toast";
+import {
+  AuthError,
+  MAX_EMAIL_LENGTH,
+  MAX_PASSWORD_LENGTH,
+  MAX_USERNAME_LENGTH,
+} from "../utilities/auth-constans";
 
 // A hook visszatérési típusa most inline van deklarálva, nincs külön 'type' definíció.
 export function useGameStateMachine(): GameStateMachineHookResult {
@@ -153,29 +168,77 @@ export function useGameStateMachine(): GameStateMachineHookResult {
     [transitionToState],
   );
 
-  const handleAuth = useCallback(
-    async (
-      email: string,
-      username: string,
-      password: string,
-      isLogIn: boolean,
-    ): Promise<{ status: string } | void> => {
-      if (!password || password.length < 6) {
-        throw new Error("Password must be at least 6 characters long");
+  // Ez fut le, ha a felhasználó kihagyja az auth-ot ("No, thanks")
+  const handleSkipAuth = useCallback(async () => {
+    if (isProcessingRef.current) return;
+    isProcessingRef.current = true;
+    setIsWFSR(true);
+
+    try {
+      const minLoadingTimePromise = new Promise((resolve) =>
+        setTimeout(resolve, 2000),
+      );
+
+      const initializationPromise = handleApiAction(() =>
+        initializeSessionAPI(),
+      );
+
+      const [initData] = await Promise.all([
+        initializationPromise,
+        minLoadingTimePromise,
+      ]);
+      if (!initData || !isMountedRef.current) return;
+
+      const { tokens, game_state } = initData as SessionInitResponse;
+      const nextPhase = game_state.target_phase as GameState;
+
+      dispatch({
+        type: "SET_DECK_LEN",
+        payload: game_state.deck_len,
+      });
+
+      transitionToState(nextPhase, { tokens, ...game_state });
+    } catch (error) {
+      console.error("Initialization Error: ", error);
+      if (isMountedRef.current) {
+        transitionToState("ERROR", { tokens: 0, deck_len: 0 });
       }
+    } finally {
+      if (isMountedRef.current) {
+        setIsWFSR(false);
+        isProcessingRef.current = false;
+      }
+    }
+  }, [handleApiAction, transitionToState]);
+
+  const handleLogin = useCallback(
+    async (
+      identifier: string,
+      password: string,
+    ): Promise<{ status: string } | void> => {
+      if (!identifier || identifier.trim() === "") {
+        throw new Error("Email or Username is required");
+      }
+
+      if (!password) {
+        throw new Error("Password is required");
+      }
+
       let resultStatus = "success";
 
       await executeAsyncAction(async () => {
-        const data = await handleApiAction(() =>
-          setAuth(email, username, password, isLogIn),
-        );
+        const payload: LoginPayload = {
+          identifier: identifier.trim(),
+          password,
+        };
+        const data = await handleApiAction(() => setLogin(payload));
 
         const resData = data as {
           status?: string;
           is_guest?: boolean;
           username?: string;
+          client_id?: string;
         };
-
         if (
           resData &&
           (resData.status === "IC" ||
@@ -194,6 +257,89 @@ export function useGameStateMachine(): GameStateMachineHookResult {
             transitionToState(response?.target_phase as GameState, response);
           }
           return;
+        }
+
+        const response = extractGameStateData(data);
+        if (!response) return;
+
+        if (resData && typeof resData.is_guest === "boolean") {
+          dispatch({ type: "SET_IS_GUEST", payload: resData.is_guest });
+        }
+        if (response.username) {
+          dispatch({ type: "SET_USERNAME", payload: response.username });
+        }
+
+        if (resData.client_id) {
+          localStorage.setItem("cid", resData.client_id);
+        }
+
+        transitionToState(response?.target_phase as GameState, response);
+      });
+
+      return { status: resultStatus };
+    },
+    [executeAsyncAction, handleApiAction, transitionToState],
+  );
+
+  const handleRegister = useCallback(
+    async (
+      email: string,
+      username: string,
+      password: string,
+    ): Promise<{ status: string } | void> => {
+      if (!email || email.trim() === "") {
+        throw new Error("Email is required");
+      }
+      if (!username || username.trim() === "") {
+        throw new Error("Username is required");
+      }
+
+      if (!password) {
+        throw new Error("Password is required");
+      }
+      if (!validatePasswordStrength(password)) {
+        throw new Error(
+          "At least 8 characters long upper & lower case & nums required",
+        );
+      }
+
+      if (
+        (email && email.length > MAX_EMAIL_LENGTH) ||
+        (username && username.length > MAX_USERNAME_LENGTH) ||
+        (password && password.length > MAX_PASSWORD_LENGTH)
+      ) {
+        showAuthError(AuthError.INVALID_CREDENTIALS);
+        return { status: "IC" };
+      }
+
+      let resultStatus = "success";
+
+      await executeAsyncAction(async () => {
+        const payload: RegisterPayload = {
+          email: email.trim(),
+          username: username.trim(),
+          password: password,
+        };
+        const data = await handleApiAction(() => setRegister(payload));
+
+        const resData = data as {
+          status?: string;
+          is_guest?: boolean;
+          username?: string;
+          client_id?: string;
+        };
+        if (
+          resData &&
+          (resData.status === "IC" ||
+            resData.status === "UAE" ||
+            resData.status === "IU")
+        ) {
+          resultStatus = resData.status;
+          return;
+        }
+
+        if (resData.client_id) {
+          localStorage.setItem("cid", resData.client_id);
         }
 
         const response = extractGameStateData(data);
@@ -247,48 +393,71 @@ export function useGameStateMachine(): GameStateMachineHookResult {
     [executeAsyncAction, handleApiAction, transitionToState],
   );
 
-  const handleCloseNewPassCase = useCallback(() => {
-    sessionStorage.removeItem("_rf_");
-
-    transitionToState("BETTING" as GameState, { target_phase: "BETTING" });
-  }, [transitionToState]);
-
   const handleConflict = useCallback(
     async (version_new: boolean): Promise<{ status: string } | void> => {
       let resultStatus = "success";
+      const targetUserId = state.target_user_id;
 
       await executeAsyncAction(async () => {
         const data = await handleApiAction(() =>
-          handleConflictAPI(version_new),
+          handleConflictAPI(version_new, targetUserId),
         );
 
-        const resData = data as { status?: string; is_guest?: boolean };
+        const resData = data as {
+          status?: string;
+          is_guest?: boolean;
+          client_id?: string;
+          history?: HistoryUnit[];
+        };
         if (resData && resData.status === "IC") {
           resultStatus = resData.status;
           return;
         }
 
+        if (resData && resData.client_id) {
+          localStorage.setItem("cid", resData.client_id);
+        }
+
         if (resData && typeof resData.is_guest === "boolean") {
           dispatch({ type: "SET_IS_GUEST", payload: resData.is_guest });
         }
+        if (resData && Array.isArray(resData.history)) {
+          setStableHistory(resData.history);
+        }
+
         const response = extractGameStateData(data);
         if (!response) return;
+
+        if (response && response.deck_len) {
+          dispatch({
+            type: "SET_DECK_LEN",
+            payload: response.deck_len ?? null,
+          });
+        }
+
         transitionToState(response?.target_phase as GameState, response);
       });
 
       return { status: resultStatus };
     },
-    [executeAsyncAction, handleApiAction, transitionToState],
+    [
+      executeAsyncAction,
+      handleApiAction,
+      state.target_user_id,
+      transitionToState,
+    ],
   );
 
   const handleForgotPassword = useCallback(
     async (identifier: string): Promise<{ status: string } | void> => {
       if (!identifier || identifier.trim() === "") {
-        toast("Missing email address", {
-          id: "forgot-pass-error",
-          duration: 2000,
-        });
+        showAuthError(AuthError.EMPTY_FIELD);
         return;
+      }
+
+      if (identifier.length > MAX_EMAIL_LENGTH) {
+        showAuthError(AuthError.INVALID_CREDENTIALS);
+        return { status: "IC" };
       }
 
       let resultStatus = "success";
@@ -323,6 +492,13 @@ export function useGameStateMachine(): GameStateMachineHookResult {
       token: string,
       password: string,
     ): Promise<{ status: string } | void> => {
+      if (!token || token.trim() === "") {
+        throw new Error("Error, please try again");
+      }
+      if (!password || !validatePasswordStrength(password)) {
+        throw new Error("Password error");
+      }
+
       let resultStatus = "success";
 
       await executeAsyncAction(async () => {
@@ -330,14 +506,58 @@ export function useGameStateMachine(): GameStateMachineHookResult {
           setForgotPasswordSubmit(token, password),
         );
 
-        const resData = data as { status?: string };
+        const resData = data as {
+          status?: string;
+          is_guest?: boolean;
+          username?: string;
+          conflict_data?: ConflictDetails;
+          client_id?: string;
+        };
         if (resData && resData.status === "IC") {
           resultStatus = resData.status;
           return;
         }
-
+        sessionStorage.removeItem("_rf_");
         const response = extractGameStateData(data);
+
+        if (resData && resData.status === "CONFLICT") {
+          resultStatus = "CONFLICT";
+
+          if (resData.conflict_data?.target_user_id) {
+            dispatch({
+              type: "SET_TARGETUSER_ID",
+              payload: resData.conflict_data.target_user_id,
+            });
+          }
+
+          const conflictPayload: Partial<GameStateData> & {
+            conflict_data?: ConflictDetails;
+          } = {
+            ...(response || {}),
+            target_phase: "CONFLICT",
+            conflict_data: resData.conflict_data,
+          };
+
+          if (response) {
+            transitionToState(
+              response?.target_phase as GameState,
+              conflictPayload as GameStateData,
+            );
+            return;
+          }
+        }
+
         if (!response) return;
+        if (response.username) {
+          dispatch({ type: "SET_USERNAME", payload: response.username });
+        }
+        if (resData && typeof resData.is_guest === "boolean") {
+          dispatch({ type: "SET_IS_GUEST", payload: resData.is_guest });
+        }
+        if (resData.client_id) {
+          localStorage.setItem("cid", resData.client_id);
+        }
+
         transitionToState(response?.target_phase as GameState, response);
       });
 
@@ -346,48 +566,11 @@ export function useGameStateMachine(): GameStateMachineHookResult {
     [executeAsyncAction, handleApiAction, transitionToState],
   );
 
-  // Ez fut le, ha a felhasználó kihagyja az auth-ot ("No, thanks")
-  const handleSkipAuth = useCallback(async () => {
-    if (isProcessingRef.current) return;
-    isProcessingRef.current = true;
-    setIsWFSR(true);
+  const handleCloseNewPassCase = useCallback(() => {
+    sessionStorage.removeItem("_rf_");
 
-    try {
-      const minLoadingTimePromise = new Promise((resolve) =>
-        setTimeout(resolve, 2000),
-      );
-
-      const initializationPromise = handleApiAction(() =>
-        initializeSessionAPI(true),
-      );
-
-      const [initData] = await Promise.all([
-        initializationPromise,
-        minLoadingTimePromise,
-      ]);
-      if (!initData || !isMountedRef.current) return;
-
-      const { tokens, game_state } = initData as SessionInitResponse;
-      const nextPhase = game_state.target_phase as GameState;
-
-      dispatch({
-        type: "SET_DECK_LEN",
-        payload: game_state.deck_len,
-      });
-
-      transitionToState(nextPhase, { tokens, ...game_state });
-    } catch (error) {
-      console.error("Initialization Error: ", error);
-      if (isMountedRef.current) {
-        transitionToState("ERROR", { tokens: 0, deck_len: 0 });
-      }
-    } finally {
-      if (isMountedRef.current) {
-        setIsWFSR(false);
-        isProcessingRef.current = false;
-      }
-    }
-  }, [handleApiAction, transitionToState]);
+    transitionToState("BETTING" as GameState, { target_phase: "BETTING" });
+  }, [transitionToState]);
 
   const handlePlaceBet = useCallback(
     async (amount: number, selectedBetType: BetTypeValue) => {
@@ -551,6 +734,13 @@ export function useGameStateMachine(): GameStateMachineHookResult {
   }, [state.gameState, transitionToState]);
 
   // --- useEffect blokkok ---
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   // --- ÚJRATÖLTÉS, INDÍTÁS ---
   useEffect(() => {
     if (isProcessingRef.current) return;
@@ -966,7 +1156,8 @@ export function useGameStateMachine(): GameStateMachineHookResult {
     isGuest: state.isGuest,
     roadmapMap,
     transitionToState,
-    handleAuth,
+    handleLogin,
+    handleRegister,
     handleUpdateUsername,
     handleConflict,
     handleCloseNewPassCase,

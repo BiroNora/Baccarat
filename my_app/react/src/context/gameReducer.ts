@@ -8,7 +8,8 @@ export interface GameDataState {
   selectedBetType: number;
   isGuest: boolean;
   username?: string;
-  tokens: number,
+  target_user_id: string;
+  tokens: number;
 }
 
 export interface BetMap {
@@ -23,6 +24,7 @@ export type GameAction =
   | { type: "SET_DECK_LEN"; payload: number | null }
   | { type: "SET_IS_GUEST"; payload: boolean }
   | { type: "SET_USERNAME"; payload: string }
+  | { type: "SET_TARGETUSER_ID"; payload: string }
   | { type: "RESET_TURN_VARIABLES" };
 
 export const initialGameDataState: GameDataState = {
@@ -66,6 +68,7 @@ export const initialGameDataState: GameDataState = {
   selectedBetType: 0,
   isGuest: true,
   username: "",
+  target_user_id: "",
   tokens: 0,
 };
 
@@ -128,6 +131,8 @@ export function gameReducer(
       return { ...state, isGuest: action.payload };
     case "SET_USERNAME":
       return { ...state, username: action.payload };
+    case "SET_TARGETUSER_ID":
+      return { ...state, target_user_id: action.payload };
     case "RESET_TURN_VARIABLES":
       return {
         ...state,

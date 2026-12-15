@@ -17,7 +17,8 @@ const Cards: React.FC<CardsProps> = ({
   onOpenAuth,
   onOpenProfile,
 }) => {
-  const { deck_len } = gameState;
+  const { deck_len, currentGameState } = gameState;
+  const isBettingPhase = currentGameState === "BETTING" || !currentGameState;
   const truncateUsername = (name: string, maxLen = 12) => {
     return name.length > maxLen ? name.substring(0, maxLen) + "..." : name;
   };
@@ -30,29 +31,30 @@ const Cards: React.FC<CardsProps> = ({
       </div>
 
       <div className="cards-right">
-        {isGuest ? (
-          <a
-            href="#auth"
-            className="login-link"
-            onClick={(e) => {
-              e.preventDefault();
-              onOpenAuth?.();
-            }}
-          >
-            Log in / Sign up
-          </a>
-        ) : (
-          <a
-            href="#profile"
-            className="login-link"
-            onClick={(e) => {
-              e.preventDefault();
-              onOpenProfile?.();
-            }}
-          >
-            {truncateUsername(username || "")}'s profile
-          </a>
-        )}
+        {isBettingPhase &&
+          (isGuest ? (
+            <a
+              href="#auth"
+              className="login-link"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenAuth?.();
+              }}
+            >
+              Log in / Sign up
+            </a>
+          ) : (
+            <a
+              href="#profile"
+              className="login-link"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenProfile?.();
+              }}
+            >
+              {truncateUsername(username || "")}'s profile
+            </a>
+          ))}
       </div>
     </div>
   );

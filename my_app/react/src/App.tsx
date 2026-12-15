@@ -4,45 +4,48 @@ import Cards from "./components/Cards";
 import CutSlider from "./components/CutSlider";
 import HeaderTitles from "./components/HeaderTitles";
 import Loading from "./components/Loading";
-import StandardGame from "./components/StandardGame";
 import Restart from "./components/RestartGame";
+import StandardGame from "./components/StandardGame";
+import { AnimatePresence, motion } from "motion/react";
+import { AuthError } from "./utilities/auth-constans";
 import { AuthModal } from "./components/AuthModal";
+import { ConflictModal } from "./components/ConflictModal";
 import { ErrorPage } from "./components/ErrorPage";
+import { ForgotPasswordModal } from "./components/ForgotPasswordModal";
 import { OutOfTokens } from "./components/OutOfTokens";
+import { ProfileModal } from "./components/ProfileModal";
 import { Reloading } from "./components/Reloading";
 import { RoadMap } from "./components/RoadMap";
 import { Shifting } from "./components/Shifting";
 import { Shuffling } from "./components/Shuffling";
+import { Toaster } from "react-hot-toast";
+import { defaultToastOptions } from "./utilities/toast-config";
+import { showAuthError } from "./utilities/utils";
 import { useGameStateMachine } from "./hooks/useGameStateMachine";
 import { useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import toast, { Toaster } from "react-hot-toast";
-import { ForgotPasswordModal } from "./components/ForgotPasswordModal";
-import { ProfileModal } from "./components/ProfileModal";
-import { defaultToastOptions } from "./utilities/toast-config";
-import { ConflictModal } from "./components/ConflictModal";
 
 function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const {
     gameState,
-    roadmapMap,
-    handleAuth,
-    handleUpdateUsername,
-    handleConflict,
     handleCloseNewPassCase,
+    handleConflict,
     handleForgotPassword,
     handleForgotPasswordSubmit,
-    handleSkipAuth,
+    handleLogin,
     handlePlaceBet,
+    handleRegister,
     handleRetakeBet,
-    handleShoeCut,
     handleShiftingFirstPhaseEnd,
+    handleShoeCut,
+    handleSkipAuth,
     handleStartGame,
+    handleUpdateUsername,
     initDeckLen,
-    isWFSR,
     isGuest,
+    isWFSR,
+    roadmapMap,
     tokens,
   } = useGameStateMachine();
 
@@ -70,14 +73,7 @@ function App() {
       handleCloseNewPassCase();
       return result;
     }
-    toast("Password successfully changed!", {
-      duration: 3000,
-      id: "password-changed-toast",
-    });
-
-    setTimeout(() => {
-      setIsAuthOpen(true);
-    }, 3000);
+    showAuthError(AuthError.PASSWORD_CHANGED);
   };
 
   return (
@@ -89,7 +85,8 @@ function App() {
             onClose={() => {
               setIsAuthOpen(false);
             }}
-            onAuthSubmit={handleAuth}
+            onLogin={handleLogin}
+            onRegister={handleRegister}
             onHandleForgotPassword={handleForgotPassword}
           />
         )}
@@ -222,17 +219,22 @@ function App() {
                   </PageWrapper>
                 </div>
               );
-            case "CONFLICT":
+            case "CONFLICT": {
+              const targetUserId =
+                gameState.conflict_data?.target_user_id ?? "";
               return (
                 <div>
                   <PageWrapper>
                     <ConflictModal
-                      onResolve={handleConflict}
+                      onResolve={(versionNew) =>
+                        handleConflict(versionNew, targetUserId)
+                      }
                       conflictData={gameState.conflict_data}
                     />
                   </PageWrapper>
                 </div>
               );
+            }
             case "OUT_OF_TOKENS":
               return (
                 <div>

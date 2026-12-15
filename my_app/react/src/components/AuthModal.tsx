@@ -1,118 +1,131 @@
 import React, { useEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
-import toast from "react-hot-toast";
-import "../styles/auth.css";
 import { EyeClosed, EyeOpen } from "./EyeIcon";
+import { motion } from "motion/react";
+import {
+  showAuthError,
+  validateLoginInput,
+  validateRegisterInput,
+} from "../utilities/utils";
+import {
+  AuthError,
+  MAX_EMAIL_LENGTH,
+  MAX_PASSWORD_LENGTH,
+  MAX_USERNAME_LENGTH,
+  MIN_EMAIL_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  MIN_USERNAME_LENGTH,
+  USERNAME_PATTERN_STR,
+} from "../utilities/auth-constans";
+
+type AuthResult = { status: string } | void;
 
 interface AuthModalProps {
   onClose: () => void;
-  onAuthSubmit: (
+  onLogin: (identifier: string, password: string) => Promise<AuthResult>;
+  onRegister: (
     email: string,
     username: string,
     password: string,
-    isLogin: boolean,
-  ) => Promise<{ status: string } | void>;
-  onHandleForgotPassword: (email: string) => Promise<{ status: string } | void>;
+  ) => Promise<AuthResult>;
+  onHandleForgotPassword: (email: string) => Promise<AuthResult>;
 }
+
+const AUTH_STATUS_ERROR_MAP: Record<string, AuthError> = {
+  IC: AuthError.INVALID_CREDENTIALS,
+  UAE: AuthError.USER_EXISTS,
+  IU: AuthError.INVALID_USERNAME,
+};
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
-  onAuthSubmit,
+  onLogin,
+  onRegister,
   onHandleForgotPassword,
 }) => {
   const [isLogin, setIsLogin] = useState(true);
+  const [identifier, setIdentifier] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const emailInputRef = useRef<HTMLInputElement>(null);
+  const firstInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    emailInputRef.current?.focus();
+    firstInputRef.current?.focus();
   }, [isLogin]);
 
-  const handleForgotPassword = async () => {
-    if (!email || email.trim() === "") {
-      toast("Missing email address", {
-        id: "forgot-pass-error",
-        duration: 2000,
-      });
-      return;
-    }
+  const handleSwitchMode = () => {
+    setIsLogin((prev) => {
+      const nextIsLogin = !prev;
 
-    setLoading(true);
-
-    try {
-      const res = await onHandleForgotPassword(email);
-      if (res?.status === "IC") {
-        throw new Error("IC");
+      if (nextIsLogin) {
+        // Register -> Login
+        setIdentifier((currentId) => {
+          if (currentId.trim()) return currentId;
+          return email.trim() || username.trim();
+        });
+      } else {
+        // Login -> Register
+        const trimmedId = identifier.trim();
+        if (trimmedId) {
+          if (trimmedId.includes("@")) {
+            setEmail((currentEmail) =>
+              currentEmail.trim() ? currentEmail : trimmedId,
+            );
+          } else {
+            setUsername((currentUser) =>
+              currentUser.trim() ? currentUser : trimmedId,
+            );
+          }
+        }
       }
 
+      return nextIsLogin;
+    });
+
+    setPassword("");
+  };
+
+  const runAuthAction = async (action: () => Promise<AuthResult>) => {
+    setLoading(true);
+    try {
+      const result = await action();
+      if (result?.status && result.status in AUTH_STATUS_ERROR_MAP) {
+        throw new Error(result.status);
+      }
       onClose();
     } catch (err: unknown) {
-      let errorMessage =
-        err instanceof Error ? err.message : "Error sending email";
-
-      // Ha a backend azt küldi, hogy "User does not exist", azt átírhatod emberibbre is ha akarod:
-      if (errorMessage === "IC") {
-        errorMessage = "Invalid credentials";
-      }
-
-      toast(errorMessage, {
-        id: "forgot-pass-error",
-        duration: 2000,
-      });
+      const errorMessage = err instanceof Error ? err.message : "";
+      showAuthError(AUTH_STATUS_ERROR_MAP[errorMessage] ?? AuthError.DEFAULT);
     } finally {
       setLoading(false);
     }
   };
 
+  const handleForgotPassword = async () => {
+    const target = (isLogin ? identifier : email).trim();
+    if (!target) {
+      showAuthError(AuthError.EMPTY_FIELD);
+      return;
+    }
+
+    await runAuthAction(() => onHandleForgotPassword(target));
+  };
+
   const handleSubmit = async (e: React.SubmitEvent) => {
     e.preventDefault();
-    setLoading(true);
 
-    const emailArg = isLogin ? email : email;
-    const usernameArg = isLogin ? email : username;
-
-    try {
-      const result = await onAuthSubmit(
-        emailArg,
-        usernameArg,
-        password,
-        isLogin,
+    if (isLogin) {
+      // Bejelentkezéskor az email/username és a jelszó nem lehet üres, és nem lehet túl hosszú
+      if (!validateLoginInput(identifier, password)) return;
+      await runAuthAction(() => onLogin(identifier.trim(), password));
+    } else {
+      // Regisztráció
+      if (!validateRegisterInput(email, username, password)) return;
+      await runAuthAction(() =>
+        onRegister(email.trim(), username.trim(), password),
       );
-
-      if (result?.status === "IC") {
-        throw new Error("IC");
-      }
-      if (result?.status === "UAE") {
-        throw new Error("UAE");
-      }
-      if (result?.status === "IU") {
-        throw new Error("IU");
-      }
-
-      onClose();
-    } catch (err: unknown) {
-      let errorMessage =
-        err instanceof Error ? err.message : "Authentication failed";
-      if (errorMessage === "IC") {
-        errorMessage = "Invalid credentials";
-      }
-      if (errorMessage === "UAE") {
-        errorMessage = "Email or Username already exists";
-      }
-      if (errorMessage === "IU") {
-        errorMessage = "Invalid username format";
-      }
-
-      toast(errorMessage, {
-        id: "auth-error-toast",
-        duration: 2000,
-      });
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -134,22 +147,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <button className="close-btn" onClick={onClose}>
           ⏻
         </button>
-        <h2>{isLogin ? "Log In" : "Register"}</h2>
+        <div className="pd-top">
+          <h2>{isLogin ? "Log In" : "Register"}</h2>
+        </div>
 
         <form onSubmit={handleSubmit}>
-          <div className="form-group form-height">
-            <label htmlFor="email">
-              {isLogin ? "Email or User Name" : "Email"}
-            </label>
-            <input
-              id="email"
-              ref={emailInputRef}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              required
-            />
-          </div>
+          {isLogin ? (
+            <div className="form-group form-height">
+              <label htmlFor="identifier">Email or User Name</label>
+              <input
+                id="identifier"
+                ref={firstInputRef}
+                value={identifier}
+                maxLength={MAX_EMAIL_LENGTH}
+                minLength={MIN_USERNAME_LENGTH}
+                onChange={(e) => setIdentifier(e.target.value)}
+                autoComplete="username"
+                required
+              />
+            </div>
+          ) : (
+            <div className="form-group form-height">
+              <label htmlFor="email">Email</label>
+              <input
+                id="email"
+                ref={firstInputRef}
+                value={email}
+                maxLength={MAX_EMAIL_LENGTH}
+                minLength={MIN_EMAIL_LENGTH}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                required
+              />
+            </div>
+          )}
 
           <div className="form-group form-height">
             <label htmlFor="password">Password</label>
@@ -159,7 +190,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 id="password"
                 type={showPassword ? "text" : "password"}
                 value={password}
+                minLength={MIN_PASSWORD_LENGTH}
+                maxLength={MAX_PASSWORD_LENGTH}
                 onChange={(e) => setPassword(e.target.value)}
+                autoComplete={isLogin ? "current-password" : "new-password"}
                 required
               />
               <button
@@ -173,19 +207,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
 
             <small id="password-hint" className="helper-text">
-              At least 6 characters long
+              At least 8 characters long upper & lower case & nums required
             </small>
           </div>
 
-          {isLogin && (
+          {isLogin ? (
             <div
               className="form-group form-height forgot-text"
               onClick={handleForgotPassword}
             >
               Forgot password?
             </div>
-          )}
-          {!isLogin && (
+          ) : (
             <div className="form-group form-height">
               <label htmlFor="username">User Name</label>
               <input
@@ -195,10 +228,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 placeholder="e.g. player_123"
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
-                minLength={3}
-                maxLength={30}
-                pattern="^[a-zA-Z0-9_]{3,30}$"
-                title="3-30 characters. Letters, numbers, and underscores only."
+                minLength={MIN_USERNAME_LENGTH}
+                maxLength={MAX_USERNAME_LENGTH}
+                pattern={USERNAME_PATTERN_STR}
+                title="3-25 characters. Letters, numbers, and underscores only."
                 required
               />
               <small id="username-hint" className="helper-text">
@@ -212,7 +245,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </form>
 
-        <p className="switch-text" onClick={() => setIsLogin(!isLogin)}>
+        <p className="switch-text" onClick={handleSwitchMode}>
           {isLogin
             ? "Don't have an account? Sign up!"
             : "Already registered? Sign in!"}
