@@ -60,7 +60,8 @@ class GameSerializer:
         is_betting = game.bets.get("TOTAL", 0) == 0
 
         calc_phase = (
-            PhaseState.BETTING if is_betting
+            PhaseState.BETTING
+            if is_betting
             else (
                 PhaseState.SHUFFLING
                 if (d_len == TOTAL_INITIAL_CARDS or d_len < game.shoe_cut_limit)
@@ -78,7 +79,6 @@ class GameSerializer:
     @staticmethod
     def serialize_create_deck(game) -> Dict[str, Any]:
         return {
-            "bets": game.bets,
             "deck_len": game.deck_len_init,
             "target_phase": game.get_target_phase().value,
         }
@@ -99,7 +99,8 @@ class GameSerializer:
         is_betting = game.bets["TOTAL"] == 0
 
         calc_phase = (
-            PhaseState.BETTING if is_betting
+            PhaseState.BETTING
+            if is_betting
             else (
                 PhaseState.SHUFFLING
                 if (d_len < game.shoe_cut_limit)
@@ -111,19 +112,23 @@ class GameSerializer:
         # Alap mezők
         round_data = {
             "winner": raw_result.get("winner", 0),
-            "tie_count": raw_result.get("tie_count", 0)
+            "tie_count": raw_result.get("tie_count", 0),
         }
 
         # Opcionális mezők hozzáadása (csak ha True)
         optional_fields = [
-            "is_natural", "is_dragon", "is_panda",
-            "is_p_pair", "is_b_pair", "is_perfect_p_pair", "is_perfect_b_pair"
+            "is_natural",
+            "is_dragon",
+            "is_panda",
+            "is_p_pair",
+            "is_b_pair",
+            "is_perfect_p_pair",
+            "is_perfect_b_pair",
         ]
 
         for field in optional_fields:
             if raw_result.get(field):
                 round_data[field] = True
-
 
         return {
             "player": game.player,
