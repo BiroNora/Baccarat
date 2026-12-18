@@ -1,18 +1,23 @@
 {
+  "builds": [
+    {
+      "src": "run.py",
+      "use": "@vercel/python"
+    },
+    {
+      "src": "my_app/react/package.json",
+      "use": "@vercel/static-build",
+      "config": { "distDir": "dist" }
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "/api/index.py"
+      "destination": "run.py"
     },
     {
-      "source": "/((?!api/).*)",
-      "destination": "/index.html"
-    }
-  ],
-  "crons": [
-    {
-      "path": "/api/cron/cleanup-guests",
-      "schedule": "0 0 * * 0"
+      "source": "/(.*)",
+      "destination": "/my_app/react/$1"
     }
   ]
 }
